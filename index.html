@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>电子相框 · AI 视频生成</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d14;
+      --surface: #16161f;
+      --surface2: #1e1e2e;
+      --border: #2a2a3d;
+      --accent: #7c6af7;
+      --accent2: #a78bfa;
+      --accent-glow: rgba(124, 106, 247, 0.35);
+      --text: #e2e2f0;
+      --text-muted: #8888aa;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --shadow: 0 8px 32px rgba(0,0,0,0.45);
+    }
+
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+      line-height: 1.6;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 20% 10%, rgba(124,106,247,0.12) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 40% at 80% 90%, rgba(167,139,250,0.08) 0%, transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px 64px;
+    }
+
+    /* Header */
+    .header { text-align: center; margin-bottom: 40px; }
+    .header-logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .header-icon {
+      width: 48px; height: 48px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .header h1 {
+      font-size: clamp(22px, 4vw, 32px);
+      font-weight: 700;
+      background: linear-gradient(135deg, #fff 30%, var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .header p { color: var(--text-muted); font-size: 14px; }
+
+    /* Card */
+    .card {
+      width: 100%; max-width: 780px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 32px;
+      box-shadow: var(--shadow);
+    }
+
+    /* Section Label */
+    .section-label {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.08em;
+      margin-bottom: 12px;
+    }
+    .section-label .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%; background: var(--accent);
+    }
+
+    /* Upload Zone */
+    .upload-zone {
+      position: relative;
+      border: 2px dashed var(--border);
+      border-radius: var(--radius-sm);
+      padding: 40px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: var(--surface2);
+      overflow: hidden;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(124,106,247,0.06);
+    }
+    .upload-zone input[type="file"] {
+      position: absolute; inset: 0;
+      opacity: 0; cursor: pointer;
+      width: 100%; height: 100%;
+    }
+    .upload-icon { font-size: 40px; margin-bottom: 12px; display: block; }
+    .upload-text { font-size: 15px; color: var(--text); margin-bottom: 4px; }
+    .upload-hint { font-size: 12px; color: var(--text-muted); }
+
+    /* Preview */
+    .preview-wrap {
+      display: none;
+      position: relative;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--surface2);
+    }
+    .preview-wrap.show { display: block; }
+    .preview-wrap img {
+      width: 100%; max-height: 320px;
+      object-fit: contain; display: block;
+    }
+    .preview-remove {
+      position: absolute; top: 10px; right: 10px;
+      width: 32px; height: 32px;
+      background: rgba(0,0,0,0.65);
+      border: none; border-radius: 50%;
+      color: #fff; font-size: 16px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.2s;
+    }
+    .preview-remove:hover { background: var(--error); }
+
+    /* Divider */
+    .divider { height: 1px; background: var(--border); margin: 28px 0; }
+
+    /* Textarea */
+    .prompt-area {
+      width: 100%; min-height: 110px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text); font-size: 14px;
+      font-family: inherit;
+      padding: 14px 16px; resize: vertical;
+      outline: none; transition: border-color 0.2s;
+      line-height: 1.7;
+    }
+    .prompt-area:focus { border-color: var(--accent); }
+    .prompt-area::placeholder { color: var(--text-muted); }
+
+    /* Suggestions */
+    .prompt-suggestions {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin-top: 10px;
+    }
+    .suggestion-chip {
+      padding: 4px 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      font-size: 12px; color: var(--text-muted);
+      cursor: pointer; transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .suggestion-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent2);
+      background: rgba(124,106,247,0.08);
+    }
+
+    /* Options */
+    .options-row {
+      display: flex; flex-wrap: wrap; gap: 16px;
+      margin-top: 20px;
+    }
+    .option-group { flex: 1; min-width: 160px; }
+    .option-label {
+      font-size: 12px; color: var(--text-muted);
+      margin-bottom: 6px; display: block;
+    }
+    .option-select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text); font-size: 13px;
+      padding: 8px 32px 8px 12px;
+      outline: none; cursor: pointer;
+      transition: border-color 0.2s;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238888aa' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+    }
+    .option-select:focus { border-color: var(--accent); }
+
+    /* API Key */
+    .apikey-wrap { position: relative; }
+    .apikey-input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text); font-size: 13px;
+      font-family: 'Courier New', monospace;
+      padding: 10px 44px 10px 14px;
+      outline: none; transition: border-color 0.2s;
+    }
+    .apikey-input:focus { border-color: var(--accent); }
+    .apikey-input::placeholder { color: var(--text-muted); font-family: inherit; }
+    .apikey-toggle {
+      position: absolute; right: 12px; top: 50%;
+      transform: translateY(-50%);
+      background: none; border: none;
+      color: var(--text-muted); cursor: pointer;
+      font-size: 16px; padding: 4px;
+      transition: color 0.2s;
+    }
+    .apikey-toggle:hover { color: var(--text); }
+
+    /* Generate Button */
+    .generate-btn {
+      width: 100%; margin-top: 28px;
+      padding: 16px 24px;
+      background: linear-gradient(135deg, var(--accent), #9b8af4);
+      border: none; border-radius: var(--radius-sm);
+      color: #fff; font-size: 16px; font-weight: 600;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      transition: opacity 0.2s, transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 24px var(--accent-glow);
+      letter-spacing: 0.02em;
+    }
+    .generate-btn:hover:not(:disabled) {
+      opacity: 0.92; transform: translateY(-1px);
+      box-shadow: 0 8px 32px var(--accent-glow);
+    }
+    .generate-btn:active:not(:disabled) { transform: translateY(0); }
+    .generate-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* Progress */
+    .progress-section { display: none; margin-top: 28px; }
+    .progress-section.show { display: block; }
+    .progress-header {
+      display: flex; align-items: center;
+      justify-content: space-between; margin-bottom: 12px;
+    }
+    .progress-status {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 14px; font-weight: 500;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--warning);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    .status-dot.success { background: var(--success); animation: none; }
+    .status-dot.error { background: var(--error); animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+    .progress-timer {
+      font-size: 12px; color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .progress-bar-wrap {
+      height: 6px; background: var(--surface2);
+      border-radius: 3px; overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 3px;
+      transition: width 0.5s ease; width: 0%;
+    }
+    .progress-log {
+      margin-top: 12px; padding: 12px 14px;
+      background: var(--surface2);
+      border-radius: var(--radius-sm);
+      font-size: 12px; color: var(--text-muted);
+      font-family: 'Courier New', monospace;
+      max-height: 110px; overflow-y: auto;
+      line-height: 1.8;
+    }
+    .log-entry { display: block; }
+    .log-entry.success { color: var(--success); }
+    .log-entry.error { color: var(--error); }
+    .log-entry.info { color: var(--accent2); }
+
+    /* Result */
+    .result-section { display: none; margin-top: 28px; }
+    .result-section.show { display: block; }
+    .result-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .result-video {
+      width: 100%; max-height: 420px;
+      display: block; background: #000;
+    }
+    .result-actions {
+      display: flex; gap: 12px;
+      padding: 16px; flex-wrap: wrap;
+    }
+    .result-btn {
+      flex: 1; min-width: 120px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 14px; font-weight: 500;
+      cursor: pointer;
+      display: flex; align-items: center;
+      justify-content: center; gap: 8px;
+      transition: all 0.2s; text-decoration: none;
+    }
+    .result-btn.primary {
+      background: var(--accent); border: none; color: #fff;
+    }
+    .result-btn.primary:hover { opacity: 0.88; }
+    .result-btn.secondary {
+      background: transparent;
+      border: 1px solid var(--border); color: var(--text);
+    }
+    .result-btn.secondary:hover {
+      border-color: var(--accent); color: var(--accent2);
+    }
+
+    /* Error Banner */
+    .error-banner {
+      display: none; margin-top: 16px;
+      padding: 14px 16px;
+      background: rgba(248,113,113,0.1);
+      border: 1px solid rgba(248,113,113,0.3);
+      border-radius: var(--radius-sm);
+      color: var(--error); font-size: 13px; line-height: 1.6;
+    }
+    .error-banner.show { display: block; }
+
+    /* Footer */
+    .footer {
+      margin-top: 32px; text-align: center;
+      font-size: 12px; color: var(--text-muted);
+    }
+    .footer a { color: var(--accent2); text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+
+    /* Spinner */
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Token Gate */
+    .token-gate {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.85);
+      z-index: 100;
+      align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .token-gate.show { display: flex; }
+    .token-gate-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 40px 32px; max-width: 400px;
+      width: 100%; text-align: center;
+      box-shadow: var(--shadow);
+    }
+    .token-gate-card h2 { font-size: 20px; margin-bottom: 8px; }
+    .token-gate-card p {
+      color: var(--text-muted); font-size: 13px; margin-bottom: 24px;
+    }
+    .token-input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text); font-size: 14px;
+      padding: 12px 14px; outline: none;
+      margin-bottom: 16px; transition: border-color 0.2s;
+    }
+    .token-input:focus { border-color: var(--accent); }
+    .token-btn {
+      width: 100%; padding: 12px;
+      background: var(--accent); border: none;
+      border-radius: var(--radius-sm);
+      color: #fff; font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    .token-btn:hover { opacity: 0.88; }
+    .token-error {
+      color: var(--error); font-size: 12px;
+      margin-top: 8px; display: none;
+    }
+
+    @media (max-width: 600px) {
+      .card { padding: 20px 16px; }
+      .options-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Token Gate -->
+<div class="token-gate" id="tokenGate">
+  <div class="token-gate-card">
+    <div style="font-size:40px;margin-bottom:16px;">🔐</div>
+    <h2>访问验证</h2>
+    <p>请输入访问令牌以继续使用电子相框</p>
+    <input class="token-input" id="tokenInput" type="password" placeholder="请输入访问令牌"
+      onkeydown="if(event.key==='Enter')verifyToken()" />
+    <button class="token-btn" onclick="verifyToken()">验证并进入</button>
+    <div class="token-error" id="tokenError">令牌无效，请重新输入</div>
+  </div>
+</div>
+
+<div class="app">
+  <!-- Header -->
+  <header class="header">
+    <div class="header-logo">
+      <div class="header-icon">🖼️</div>
+      <h1>电子相框 · AI 视频生成</h1>
+    </div>
+    <p>上传照片 + 输入描述 → 豆包 Seedance AI 生成专属视频</p>
+  </header>
+
+  <!-- Main Card -->
+  <div class="card">
+
+    <!-- API Key -->
+    <div class="section-label"><span class="dot"></span>API 密钥配置</div>
+    <div class="apikey-wrap">
+      <input class="apikey-input" id="apiKey" type="password"
+        placeholder="输入火山方舟 API Key（Bearer Token）" autocomplete="off" />
+      <button class="apikey-toggle" onclick="toggleApiKeyVisibility()" title="显示/隐藏">👁</button>
+    </div>
+    <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
+      前往
+      <a href="https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey" target="_blank"
+        style="color:var(--accent2);">火山方舟控制台</a>
+      获取 API Key &nbsp;·&nbsp; 密钥仅存储在本地浏览器，不会上传服务器
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Upload -->
+    <div class="section-label"><span class="dot"></span>上传参考图片（可选，图生视频）</div>
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif" />
+      <span class="upload-icon">📷</span>
+      <div class="upload-text">点击或拖拽图片到此处</div>
+      <div class="upload-hint">支持 JPG、PNG、WebP · 最大 10MB · 图片将以 Base64 编码传输</div>
+    </div>
+    <div class="preview-wrap" id="previewWrap">
+      <img id="previewImg" src="" alt="预览图" />
+      <button class="preview-remove" onclick="removeImage()" title="移除图片">✕</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Prompt -->
+    <div class="section-label"><span class="dot"></span>视频描述提示词</div>
+    <textarea class="prompt-area" id="promptInput"
+      placeholder="描述你想要的视频效果，例如：镜头缓缓拉远，照片中的人物微笑，背景花瓣飘落，唯美电影感"></textarea>
+    <div class="prompt-suggestions">
+      <span class="suggestion-chip" onclick="appendPrompt('镜头缓缓拉远，唯美电影感')">📽 电影感拉远</span>
+      <span class="suggestion-chip" onclick="appendPrompt('人物微笑，花瓣飘落，温馨氛围')">🌸 温馨花瓣</span>
+      <span class="suggestion-chip" onclick="appendPrompt('光影流动，梦幻粒子效果')">✨ 梦幻粒子</span>
+      <span class="suggestion-chip" onclick="appendPrompt('时间流逝，日出日落，延时摄影风格')">🌅 延时摄影</span>
+      <span class="suggestion-chip" onclick="appendPrompt('--ratio 16:9 --dur 5 --fps 24')">⚙ 16:9 · 5秒</span>
+      <span class="suggestion-chip" onclick="appendPrompt('--ratio 9:16 --dur 5 --fps 24')">📱 9:16 竖版</span>
+    </div>
+
+    <!-- Options -->
+    <div class="options-row">
+      <div class="option-group">
+        <span class="option-label">视频时长</span>
+        <select class="option-select" id="duration">
+          <option value="5">5 秒</option>
+          <option value="8">8 秒</option>
+          <option value="10">10 秒</option>
+        </select>
+      </div>
+      <div class="option-group">
+        <span class="option-label">画面比例</span>
+        <select class="option-select" id="ratio">
+          <option value="16:9">横屏 16:9</option>
+          <option value="9:16">竖屏 9:16</option>
+          <option value="1:1">方形 1:1</option>
+          <option value="4:3">4:3</option>
+        </select>
+      </div>
+      <div class="option-group">
+        <span class="option-label">分辨率</span>
+        <select class="option-select" id="resolution">
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Generate Button -->
+    <button class="generate-btn" id="generateBtn" onclick="startGenerate()">
+      <span>✨</span>
+      <span id="generateBtnText">开始生成视频</span>
+    </button>
+
+    <!-- Error Banner -->
+    <div class="error-banner" id="errorBanner"></div>
+
+    <!-- Progress -->
+    <div class="progress-section" id="progressSection">
+      <div class="progress-header">
+        <div class="progress-status">
+          <div class="status-dot" id="statusDot"></div>
+          <span id="statusText">正在提交任务...</span>
+        </div>
+        <div class="progress-timer" id="progressTimer">00:00</div>
+      </div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+      <div class="progress-log" id="progressLog"></div>
+    </div>
+
+    <!-- Result -->
+    <div class="result-section" id="resultSection">
+      <div class="section-label" style="margin-bottom:12px;">
+        <span class="dot" style="background:var(--success)"></span>生成完成
+      </div>
+      <div class="result-card">
+        <video class="result-video" id="resultVideo" controls playsinline></video>
+        <div class="result-actions">
+          <a class="result-btn primary" id="downloadBtn" href="#" download="ai-video.mp4">
+            ⬇ 下载视频
+          </a>
+          <button class="result-btn secondary" onclick="resetForm()">
+            🔄 重新生成
+          </button>
+          <button class="result-btn secondary" onclick="copyVideoUrl()">
+            🔗 复制链接
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>
+      由 <a href="https://www.volcengine.com/product/doubao" target="_blank">豆包 Seedance</a>
+      提供视频生成能力 &nbsp;·&nbsp; 电子相框 H5 Demo
+    </p>
+    <p style="margin-top:4px;">生成视频 URL 有效期 24 小时，请及时下载保存</p>
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   CONFIG — 部署后可修改
+   ============================================================ */
+const CONFIG = {
+  // 豆包视频生成 API Endpoint
+  API_ENDPOINT: 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks',
+  // 模型 ID
+  MODEL: 'doubao-seedance-1-0-pro-fast-251015',
+  // 轮询间隔（毫秒）
+  POLL_INTERVAL: 5000,
+  // 最大轮询次数（5000ms × 120 = 10分钟）
+  MAX_POLL_TIMES: 120,
+  // 访问令牌（留空则不启用验证；设置后需通过 URL ?token=xxx 或页面输入访问）
+  ACCESS_TOKEN: '',
+};
+
+/* ============================================================
+   TOKEN GATE
+   ============================================================ */
+(function initTokenGate() {
+  if (!CONFIG.ACCESS_TOKEN) return; // 未配置令牌，跳过验证
+
+  const params = new URLSearchParams(location.search);
+  const urlToken = params.get('token') || params.get('t');
+  const storedToken = sessionStorage.getItem('pf_access_token');
+
+  if (urlToken === CONFIG.ACCESS_TOKEN || storedToken === CONFIG.ACCESS_TOKEN) {
+    sessionStorage.setItem('pf_access_token', CONFIG.ACCESS_TOKEN);
+    return;
+  }
+
+  document.getElementById('tokenGate').classList.add('show');
+})();
+
+function verifyToken() {
+  const val = document.getElementById('tokenInput').value.trim();
+  if (val === CONFIG.ACCESS_TOKEN) {
+    sessionStorage.setItem('pf_access_token', CONFIG.ACCESS_TOKEN);
+    document.getElementById('tokenGate').classList.remove('show');
+    document.getElementById('tokenError').style.display = 'none';
+  } else {
+    document.getElementById('tokenError').style.display = 'block';
+  }
+}
+
+/* ============================================================
+   API KEY PERSISTENCE
+   ============================================================ */
+(function loadApiKey() {
+  const saved = localStorage.getItem('doubao_api_key');
+  if (saved) document.getElementById('apiKey').value = saved;
+})();
+
+function saveApiKey(key) {
+  if (key) localStorage.setItem('doubao_api_key', key);
+}
+
+function toggleApiKeyVisibility() {
+  const inp = document.getElementById('apiKey');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+/* ============================================================
+   FILE UPLOAD & PREVIEW
+   ============================================================ */
+let currentImageBase64 = null;
+let currentImageMime = null;
+
+const uploadZone = document.getElementById('uploadZone');
+const fileInput  = document.getElementById('fileInput');
+const previewWrap = document.getElementById('previewWrap');
+const previewImg  = document.getElementById('previewImg');
+
+uploadZone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  uploadZone.classList.add('drag-over');
+});
+uploadZone.addEventListener('dragleave', () => {
+  uploadZone.classList.remove('drag-over');
+});
+uploadZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+  if (!file.type.startsWith('image/')) {
+    showError('请上传图片文件（JPG / PNG / WebP）');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    showError('图片大小不能超过 10MB');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const dataUrl = e.target.result;
+    currentImageBase64 = dataUrl.split(',')[1];
+    currentImageMime   = file.type;
+    previewImg.src = dataUrl;
+    previewWrap.classList.add('show');
+    uploadZone.style.display = 'none';
+    hideError();
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeImage() {
+  currentImageBase64 = null;
+  currentImageMime   = null;
+  previewImg.src = '';
+  previewWrap.classList.remove('show');
+  uploadZone.style.display = '';
+  fileInput.value = '';
+}
+
+/* ============================================================
+   PROMPT HELPERS
+   ============================================================ */
+function appendPrompt(text) {
+  const ta  = document.getElementById('promptInput');
+  const cur = ta.value.trim();
+  ta.value  = cur ? cur + ' ' + text : text;
+  ta.focus();
+}
+
+/* ============================================================
+   UI HELPERS
+   ============================================================ */
+function showError(msg) {
+  const el = document.getElementById('errorBanner');
+  el.textContent = msg;
+  el.classList.add('show');
+}
+
+function hideError() {
+  document.getElementById('errorBanner').classList.remove('show');
+}
+
+function setGenerating(on) {
+  const btn     = document.getElementById('generateBtn');
+  const btnText = document.getElementById('generateBtnText');
+  btn.disabled  = on;
+  if (on) {
+    btnText.textContent = '生成中，请稍候...';
+    btn.innerHTML = '<div class="spinner"></div><span>生成中，请稍候...</span>';
+  } else {
+    btn.innerHTML = '<span>✨</span><span id="generateBtnText">开始生成视频</span>';
+  }
+}
+
+function showProgress() {
+  document.getElementById('progressSection').classList.add('show');
+  document.getElementById('resultSection').classList.remove('show');
+}
+
+function resetProgress() {
+  document.getElementById('progressLog').innerHTML = '';
+  document.getElementById('progressBar').style.width = '0%';
+  document.getElementById('progressTimer').textContent = '00:00';
+  document.getElementById('statusText').textContent = '正在提交任务...';
+  document.getElementById('statusDot').className = 'status-dot';
+  elapsedSec = 0;
+  pollCount  = 0;
+}
+
+function setProgress(pct) {
+  document.getElementById('progressBar').style.width = Math.min(pct, 99) + '%';
+}
+
+function updateStatus(text, type) {
+  document.getElementById('statusText').textContent = text;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot' + (type ? ' ' + type : '');
+}
+
+function addLog(type, msg) {
+  const log  = document.getElementById('progressLog');
+  const span = document.createElement('span');
+  span.className = 'log-entry ' + type;
+  const now  = new Date();
+  const time = now.toTimeString().slice(0, 8);
+  span.textContent = `[${time}] ${msg}`;
+  log.appendChild(span);
+  log.scrollTop = log.scrollHeight;
+}
+
+function startElapsedTimer() {
+  if (elapsedTimer) clearInterval(elapsedTimer);
+  elapsedTimer = setInterval(() => {
+    elapsedSec++;
+    const m = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+    const s = String(elapsedSec % 60).padStart(2, '0');
+    document.getElementById('progressTimer').textContent = `${m}:${s}`;
+    // Simulate progress: 10% → 90% over ~5 min
+    const simPct = 10 + Math.min(80, (elapsedSec / 300) * 80);
+    setProgress(simPct);
+  }, 1000);
+}
+
+function stopElapsedTimer() {
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+}
+
+/* ============================================================
+   GENERATE FLOW
+   ============================================================ */
+let pollTimer    = null;
+let elapsedTimer = null;
+let elapsedSec   = 0;
+let pollCount    = 0;
+let currentTaskId   = null;
+let currentVideoUrl = null;
+
+async function startGenerate() {
+  hideError();
+
+  const apiKey = document.getElementById('apiKey').value.trim();
+  if (!apiKey) { showError('请先输入 API Key'); return; }
+
+  const promptRaw = document.getElementById('promptInput').value.trim();
+  const duration  = document.getElementById('duration').value;
+  const ratio     = document.getElementById('ratio').value;
+  const resolution = document.getElementById('resolution').value;
+
+  // Build full prompt with inline parameters
+  let fullPrompt = promptRaw || '将照片转化为流畅的动态视频，唯美电影感';
+  if (!fullPrompt.includes('--dur'))   fullPrompt += ` --dur ${duration}`;
+  if (!fullPrompt.includes('--ratio')) fullPrompt += ` --ratio ${ratio}`;
+  if (!fullPrompt.includes('--rs'))    fullPrompt += ` --rs ${resolution}`;
+
+  // Build content array
+  const content = [];
+  if (currentImageBase64) {
+    content.push({
+      type: 'image_url',
+      image_url: { url: `data:${currentImageMime};base64,${currentImageBase64}` }
+    });
+  }
+  content.push({ type: 'text', text: fullPrompt });
+
+  const body = { model: CONFIG.MODEL, content };
+
+  saveApiKey(apiKey);
+  setGenerating(true);
+  resetProgress();
+  showProgress();
+
+  addLog('info', `▶ 提交任务至豆包 Seedance API...`);
+  addLog('info', `模型: ${CONFIG.MODEL}`);
+  if (currentImageBase64) addLog('info', '图片: 已附加（Base64）');
+  addLog('info', `提示词: ${fullPrompt.substring(0, 100)}${fullPrompt.length > 100 ? '...' : ''}`);
+
+  try {
+    const resp = await fetch(CONFIG.API_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body)
+    });
+
+    let data;
+    const respText = await resp.text();
+    try { data = JSON.parse(respText); } catch(_) { data = {}; }
+
+    if (!resp.ok) {
+      const errMsg = data.error?.message || data.message || `HTTP ${resp.status}: ${respText.substring(0, 300)}`;
+      throw new Error(errMsg);
+    }
+
+    // task_id 可能在 data.id 或 data.task_id
+    currentTaskId = data.id || data.task_id;
+    if (!currentTaskId) {
+      throw new Error('未获取到 task_id，响应: ' + JSON.stringify(data).substring(0, 300));
+    }
+
+    addLog('success', `✓ 任务已创建，ID: ${currentTaskId}`);
+    updateStatus('任务排队中，等待处理...', '');
+    setProgress(10);
+    startElapsedTimer();
+    schedulePoll(apiKey, currentTaskId);
+
+  } catch (err) {
+    handleGenerateError(err.message);
+  }
+}
+
+function schedulePoll(apiKey, taskId) {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => pollTask(apiKey, taskId), CONFIG.POLL_INTERVAL);
+}
+
+async function pollTask(apiKey, taskId) {
+  pollCount++;
+  if (pollCount > CONFIG.MAX_POLL_TIMES) {
+    handleGenerateError('任务超时（超过 10 分钟），请稍后重试或检查任务状态');
+    return;
+  }
+
+  try {
+    const resp = await fetch(`${CONFIG.API_ENDPOINT}/${taskId}`, {
+      headers: { 'Authorization': `Bearer ${apiKey}` }
+    });
+
+    let data;
+    const respText = await resp.text();
+    try { data = JSON.parse(respText); } catch(_) { data = {}; }
+
+    if (!resp.ok) {
+      const errMsg = data.error?.message || `HTTP ${resp.status}`;
+      throw new Error(errMsg);
+    }
+
+    const status = data.status;
+    addLog('info', `轮询 #${pollCount} → 状态: ${status}`);
+
+    if (status === 'succeeded') {
+      // 视频 URL 可能在不同字段
+      const videoUrl =
+        data.content?.[0]?.video_url ||
+        data.content?.video_url ||
+        data.output?.video_url ||
+        data.video_url ||
+        findVideoUrl(data);
+
+      if (!videoUrl) {
+        throw new Error('任务成功但未找到视频 URL，响应: ' + JSON.stringify(data).substring(0, 400));
+      }
+
+      stopElapsedTimer();
+      setProgress(100);
+      updateStatus('视频生成完成！', 'success');
+      addLog('success', `✓ 视频已生成: ${videoUrl.substring(0, 80)}...`);
+      showResult(videoUrl);
+
+    } else if (status === 'failed') {
+      const reason = data.error?.message || data.message || '未知错误';
+      throw new Error(`任务失败: ${reason}`);
+
+    } else if (status === 'cancelled' || status === 'expired') {
+      throw new Error(`任务已${status === 'cancelled' ? '取消' : '超时'}`);
+
+    } else {
+      // queued / running — continue polling
+      const statusMap = { queued: '排队等待中...', running: '视频生成中...' };
+      updateStatus(statusMap[status] || `处理中 (${status})...`, '');
+      schedulePoll(apiKey, taskId);
+    }
+
+  } catch (err) {
+    handleGenerateError(err.message);
+  }
+}
+
+// Recursively search for video_url in response object
+function findVideoUrl(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  if (obj.video_url) return obj.video_url;
+  for (const v of Object.values(obj)) {
+    const found = findVideoUrl(v);
+    if (found) return found;
+  }
+  return null;
+}
+
+function handleGenerateError(msg) {
+  stopElapsedTimer();
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  setGenerating(false);
+  updateStatus('生成失败', 'error');
+  addLog('error', `✗ ${msg}`);
+  showError('生成失败：' + msg);
+}
+
+function showResult(videoUrl) {
+  currentVideoUrl = videoUrl;
+  stopElapsedTimer();
+  setGenerating(false);
+
+  const video = document.getElementById('resultVideo');
+  video.src = videoUrl;
+  video.load();
+
+  const dlBtn = document.getElementById('downloadBtn');
+  dlBtn.href = videoUrl;
+
+  document.getElementById('resultSection').classList.add('show');
+  document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function resetForm() {
+  document.getElementById('resultSection').classList.remove('show');
+  document.getElementById('progressSection').classList.remove('show');
+  hideError();
+  setGenerating(false);
+  stopElapsedTimer();
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  currentTaskId   = null;
+  currentVideoUrl = null;
+  pollCount       = 0;
+  elapsedSec      = 0;
+}
+
+function copyVideoUrl() {
+  if (!currentVideoUrl) return;
+  navigator.clipboard.writeText(currentVideoUrl).then(() => {
+    const btn = event.target.closest('.result-btn');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '✓ 已复制';
+    setTimeout(() => { btn.innerHTML = orig; }, 2000);
+  }).catch(() => {
+    prompt('复制以下视频链接：', currentVideoUrl);
+  });
+}
+</script>
+</body>
+</html>
